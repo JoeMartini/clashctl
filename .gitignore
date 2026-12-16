@@ -30,5 +30,4 @@ resources/cache.db
 resources/.active-core
 resources/.concord-home/
 
-# 订阅元数据：真实订阅地址与 token 只留在本地，仓库里只保留 example
-resources/profiles.yaml
+# 订阅数据在新版的 data/ 下（已忽略）；resources/profiles.yaml 只是上游的空模板，不要往里填真实订阅
