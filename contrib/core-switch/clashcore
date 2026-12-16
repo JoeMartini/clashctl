@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# clashcore —— 切换 mihomo / concord 内核
+#
+# 由 contrib/core-switch/install.sh 安装到 <home>/bin/clashcore。
+# 它只改状态文件并重启服务，不动 clashctl 脚本、不动服务单元。
+#
+# 用法: clashcore {mihomo|concord|status}
+set -uo pipefail
+
+SELF_ABS="$(readlink -f "$0")"
+BIN="$(dirname "$SELF_ABS")"
+BASE="$(dirname "$BIN")"
+STATE="$BASE/resources/.active-core"
+CORES="$BIN/cores"
+RES="$BASE/resources"
+RUNTIME="$RES/runtime.yaml"
+
+current() { if [ -r "$STATE" ]; then head -n1 "$STATE" | tr -d '[:space:]'; else echo mihomo; fi; }
+
+mixed_port() {
+  local p=""
+  [ -f "$RUNTIME" ] && p="$(awk '/^mixed-port:[[:space:]]*[0-9]+/{print $2; exit}' "$RUNTIME" 2>/dev/null)"
+  printf '%s' "${PROBE_PORT:-${p:-7890}}"
+}
+
+probe() {
+  local port code
+  port="$(mixed_port)"
+  code="$(curl -sS -m 12 --noproxy "" -x "http://127.0.0.1:${port}" -o /dev/null \
+    -w '%{http_code}' https://www.gstatic.com/generate_204 2>/dev/null)"
+  printf '%s' "${code:-000}"
+}
+
+restart_service() {
+  local i c
+  if ! systemctl --user restart mihomo 2>/dev/null; then
+    echo "systemctl --user 不可用。请手动重启内核：clashctl off && clashctl on"
+    return 1
+  fi
+  echo "已重启内核服务，等待就绪…"
+  for i in $(seq 1 10); do
+    sleep 2
+    c="$(probe)"
+    # generate_204 正常返回 204；部分链路会改写成 200
+    case "$c" in
+      204|200) echo "✅ 内核就绪（端口 $(mixed_port) 探活 ${c}，约 $((i * 2))s）"; return 0 ;;
+    esac
+  done
+  echo "⚠️ 重启后探活仍失败（返回 ${c}）。查日志：clashctl log；回滚：clashcore $( [ "$(current)" = concord ] && echo mihomo || echo concord )"
+  return 1
+}
+
+ensure_concord_home() {
+  local chome="$RES/.concord-home"
+  mkdir -p "$chome"
+  for f in Country.mmdb GEOIP.metadb GEOIP.dat geoip.dat geosite.dat GeoSite.dat; do
+    [ -f "$RES/$f" ] && [ ! -e "$chome/$f" ] && cp -f "$RES/$f" "$chome/$f"
+  done
+  [ -d "$RES/rules" ] && [ ! -e "$chome/rules" ] && cp -r "$RES/rules" "$chome/rules"
+  return 0
+}
+
+case "${1:-status}" in
+  mihomo|concord)
+    want="$1"
+    [ -x "$CORES/$want" ] || { echo "❌ 缺少内核二进制：$CORES/$want"; exit 1; }
+    [ "$want" = concord ] && ensure_concord_home
+    echo "$want" >"$STATE"
+    echo "内核已设定为：$want"
+    restart_service
+    ;;
+  status)
+    echo "当前内核：$(current)"
+    echo "可用内核："
+    for f in "$CORES"/*; do
+      [ -x "$f" ] || continue
+      printf '  %-8s %-7s sha256:%s\n' "$(basename "$f")" "$(du -h "$f" | cut -f1)" "$(sha256sum "$f" | cut -c1-12)"
+    done
+    printf '探测端口：%s\n' "$(mixed_port)"
+    pgrep -fa "$BIN/mihomo" | head -3
+    ;;
+  *)
+    cat <<EOF
+用法: clashcore {mihomo|concord|status}
+
+  mihomo | concord   切换内核（重启内核服务，短暂断网数秒）
+  status             查看当前内核、可用内核、探测端口与进程
+
+状态文件：$STATE
+真实内核：$CORES/（bin/mihomo 是转发层，保留 argv[0] 供 clashctl 的 pgrep/pkill 识别）
+EOF
+    ;;
+esac

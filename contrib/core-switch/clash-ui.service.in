@@ -1,0 +1,13 @@
+# managed by clashctl core-switch
+[Unit]
+Description=Clash dashboard static files (zashboard) — 与内核无关，补上 concord 不托管 external-ui 的缺口
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -m http.server @PORT@ --bind 0.0.0.0 --directory @DIST_DIR@
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

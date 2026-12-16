@@ -25,3 +25,10 @@ archives/*
 
 # 内核运行时产物（写入 -d 工作目录）
 resources/cache.db
+
+# core-switch：内核切换层的运行期状态（本机生成，不入库）
+resources/.active-core
+resources/.concord-home/
+
+# 订阅元数据：真实订阅地址与 token 只留在本地，仓库里只保留 example
+resources/profiles.yaml
