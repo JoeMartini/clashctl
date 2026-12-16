@@ -1,0 +1,77 @@
+name: kernel-watch
+
+# 每天比较 mihomo / concord 的最新 release 与本仓记录的内核版本，
+# 落后就开 issue 提醒（附升级步骤与验收判据）。
+
+on:
+  schedule:
+    - cron: '0 1 * * *'   # 每天 01:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 读取记录的内核版本
+        id: pinned
+        run: |
+          FILE=contrib/core-switch/kernel-versions.txt
+          echo "mihomo=$(awk -F= '/^mihomo=/{print $2}' "$FILE" | tr -d ' ')" >> "$GITHUB_OUTPUT"
+          echo "concord=$(awk -F= '/^concord=/{print $2}' "$FILE" | tr -d ' ')" >> "$GITHUB_OUTPUT"
+
+      - name: 查询上游最新版本
+        id: latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "mihomo=$(gh api repos/MetaCubeX/mihomo/releases/latest --jq '.tag_name')" >> "$GITHUB_OUTPUT"
+          echo "concord=$(gh api repos/concord-net/concord/releases/latest --jq '.tag_name')" >> "$GITHUB_OUTPUT"
+
+      - name: 版本落后 → 开 issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PIN_MIHOMO: ${{ steps.pinned.outputs.mihomo }}
+          LAT_MIHOMO: ${{ steps.latest.outputs.mihomo }}
+          PIN_CONCORD: ${{ steps.pinned.outputs.concord }}
+          LAT_CONCORD: ${{ steps.latest.outputs.concord }}
+        run: |
+          echo "mihomo 记录=$PIN_MIHOMO 最新=$LAT_MIHOMO"
+          echo "concord 记录=$PIN_CONCORD 最新=$LAT_CONCORD"
+          OPEN=$(gh issue list --state open --search "内核版本落后 in:title" --json number --jq 'length')
+          if [ "$OPEN" != "0" ]; then
+            echo "已有未关闭的内核升级提醒，跳过"
+            exit 0
+          fi
+          BEHIND=0
+          [ "$PIN_MIHOMO" = "$LAT_MIHOMO" ] || BEHIND=1
+          [ "$PIN_CONCORD" = "$LAT_CONCORD" ] || BEHIND=1
+          if [ "$BEHIND" = "0" ]; then
+            echo "内核均为最新"
+            exit 0
+          fi
+          {
+            echo "内核版本落后："
+            echo ""
+            echo "| 内核 | 记录版本 | 上游最新 |"
+            echo "| --- | --- | --- |"
+            echo "| mihomo | $PIN_MIHOMO | $LAT_MIHOMO |"
+            echo "| concord | $PIN_CONCORD | $LAT_CONCORD |"
+            echo ""
+            echo "## 升级步骤（本机执行，别在 CI 里动生产）"
+            echo ""
+            echo "1. 下载对应资产：mihomo 用 mihomo-linux-amd64-compatible-<tag>.gz（兼容版，避免高基线指令集）"
+            echo "2. 校验：新二进制 -v 能跑、mihomo -d <dir> -f runtime.yaml -t 通过"
+            echo "3. 备份旧内核（bin/cores/mihomo.<旧版本>）后替换 bin/cores/mihomo"
+            echo "4. bin/clashcore mihomo 重启并探活：7890 经代理请求 generate_204 必须 204；失败回滚备份"
+            echo "5. 通过后更新 contrib/core-switch/kernel-versions.txt"
+            echo ""
+            echo "注意 concord：官方 x86_64-linux release 在低基线 CPU 上会 SIGILL（本机已实测）。"
+            echo "升 concord 必须换兼容构建，并先跑 bash contrib/core-switch/tests/shim-contract.sh 与真实 concord -t 校验。"
+          } > /tmp/kernel-body.md
+          gh issue create --title "内核版本落后（mihomo $LAT_MIHOMO / concord $LAT_CONCORD）" --body-file /tmp/kernel-body.md

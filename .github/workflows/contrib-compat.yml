@@ -1,0 +1,98 @@
+name: contrib-compat
+
+# 保证 contrib/core-switch 始终与两套内核 CLI 契约一致，且不会把敏感文件带进索引。
+# 上游改动（脚本重组 / 内核参数变化）会在这里尽早暴露，而不是等到本机切换内核时才发现。
+
+on:
+  push:
+    paths:
+      - 'contrib/**'
+      - '.github/workflows/contrib-compat.yml'
+  pull_request:
+    paths:
+      - 'contrib/**'
+  schedule:
+    - cron: '0 3 * * 1'   # 每周一 03:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compat:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 脚本语法（bash -n）
+        run: |
+          for f in contrib/core-switch/core-shim.sh contrib/core-switch/clashcore \
+                   contrib/core-switch/install.sh contrib/core-switch/tests/shim-contract.sh; do
+            bash -n "$f" && echo "ok  $f"
+          done
+
+      - name: ShellCheck
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y shellcheck
+          shellcheck -S warning contrib/core-switch/core-shim.sh \
+                                  contrib/core-switch/clashcore \
+                                  contrib/core-switch/install.sh \
+                                  contrib/core-switch/tests/shim-contract.sh
+
+      - name: 取一个真实 mihomo 内核（argv[0] 断言需要 ELF）
+        run: |
+          TAG=$(awk -F= '/^mihomo=/{print $2}' contrib/core-switch/kernel-versions.txt | tr -d ' ')
+          echo "使用内核版本 $TAG"
+          curl -sSL --fail -o /tmp/mihomo.gz \
+            "https://github.com/MetaCubeX/mihomo/releases/download/${TAG}/mihomo-linux-amd64-compatible-${TAG}.gz"
+          gunzip -c /tmp/mihomo.gz > /tmp/mihomo
+          chmod +x /tmp/mihomo
+          /tmp/mihomo -v | head -1
+
+      - name: shim 契约测试（参数翻译 + argv[0] 保持）
+        env:
+          SHIM_CONTRACT_KERNEL: /tmp/mihomo
+        run: bash contrib/core-switch/tests/shim-contract.sh
+
+      - name: 假 home 安装 / 幂等 / 状态 / 卸载
+        run: |
+          T=$(mktemp -d)
+          mkdir -p "$T/bin" "$T/resources/dist"
+          cp /usr/bin/true "$T/bin/mihomo"       # 桩内核（ELF，模拟真实内核）
+          echo '<!doctype html>' > "$T/resources/dist/index.html"
+
+          bash contrib/core-switch/install.sh --home "$T"
+
+          test -f "$T/bin/cores/mihomo"          || { echo "真身未迁入 cores"; exit 1; }
+          test -L "$T/bin/concord"               || { echo "缺 bin/concord 符号链接"; exit 1; }
+          test -x "$T/bin/clashcore"             || { echo "缺 clashcore"; exit 1; }
+          grep -q CLASHCTL_CORE_SHIM "$T/bin/mihomo" || { echo "bin/mihomo 不是转发层"; exit 1; }
+          test "$(head -n1 "$T/resources/.active-core")" = mihomo || { echo "默认状态不对"; exit 1; }
+
+          bash contrib/core-switch/install.sh --home "$T" > /dev/null   # 幂等
+          bash contrib/core-switch/install.sh --home "$T" --status
+
+          bash contrib/core-switch/install.sh --home "$T" --uninstall
+          file "$T/bin/mihomo" | grep -q ELF     || { echo "卸载后真身未恢复"; exit 1; }
+          test ! -L "$T/bin/concord"             || { echo "卸载后符号链接残留"; exit 1; }
+          echo "安装 / 幂等 / 状态 / 卸载 全部通过"
+
+      - name: 敏感文件不得进入索引
+        run: |
+          BAD=$(git ls-files | grep -E '(^|/)\.env$|(^|/)mixin\.yaml$|(^|/)profiles\.yaml$|(^|/)data/|(^|/)bin/|\.log$' || true)
+          if [ -n "$BAD" ]; then
+            echo "❌ 索引里出现敏感/运行期文件："
+            echo "$BAD"
+            exit 1
+          fi
+          echo "✅ 索引干净（.env / mixin.yaml / profiles.yaml / data/ / bin/ 均未跟踪）"
+
+      - name: .gitignore 实际生效
+        run: |
+          touch .env resources/mixin.yaml resources/profiles.yaml
+          for f in .env resources/mixin.yaml resources/profiles.yaml resources/.active-core resources/.concord-home/x bin/x; do
+            mkdir -p "$(dirname "$f")"
+            git check-ignore -q "$f" || { echo "❌ 未被忽略: $f"; exit 1; }
+          done
+          echo "✅ gitignore 覆盖到位"

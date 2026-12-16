@@ -85,6 +85,24 @@ bash contrib/core-switch/install.sh --uninstall   # 真身移回 bin/mihomo，�
 ⚠️ 重新跑仓库的 `install.sh` 会把内核重新装到 `bin/mihomo`，**覆盖转发层**；
 装完需要重新执行一次 `core-switch/install.sh`。
 
+## 定期更新与兼容性验证
+
+| 文件 | 作用 |
+|---|---|
+| `tests/shim-contract.sh` | shim 契约测试：参数翻译（mihomo 透传 / concord `run -c … -d` / `-t -c`）、实例级覆盖、缺内核报错；给 `SHIM_CONTRACT_KERNEL=/path/to/mihomo` 时追加**真实 ELF 的 argv[0] 断言**（脚本桩经 shebang 执行会重置 `$0`，看不出 `exec -a` 的效果） |
+| `kernel-versions.txt` | 本机验证过的内核版本基线；升级并验收后改这一行 |
+| `../../.github/workflows/contrib-compat.yml` | 每周一 + `contrib/**` 变更时：`bash -n`、shellcheck、契约测试、假 home 安装/幂等/状态/卸载、索引敏感文件断言、`.gitignore` 生效断言 |
+| `../../.github/workflows/upstream-sync.yml` | 每 6 小时比较上游 master，前进则开 issue（正文附迁移与验收清单） |
+| `../../.github/workflows/kernel-watch.yml` | 每天比较 mihomo/concord 最新 release 与基线，落后则开 issue |
+
+内核升级的验收判据（本机执行，CI 不做）：新二进制 `-v` 能跑 → `mihomo -d <dir> -f runtime.yaml -t` 通过 →
+备份 `bin/cores/mihomo.<旧版本>` → 替换 → `clashcore mihomo` 重启 → 经 7890 请求 `generate_204` 必须 **204**；
+任一步失败就回滚备份。
+
+**concord 特别注意**：concord-net 官方 `x86_64-unknown-linux-gnu` release 在低基线 CPU 上直接 SIGILL
+（本机实测 `--version` 就 Illegal instruction）。升 concord 必须换兼容构建，并先过 `shim-contract.sh` 与
+真实配置的 `concord -t -c runtime.yaml`；`cores/concord` 一旦换成坏二进制，`clashcore concord` 会立刻崩。
+
 ## 凭据与代码分离
 
 本层不读写任何订阅地址或密钥；只碰内核文件与 `.active-core`。

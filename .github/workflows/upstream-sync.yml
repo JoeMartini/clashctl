@@ -1,0 +1,64 @@
+name: upstream-sync
+
+# 定期比较上游 nelvko/clashctl master 与本仓 master；上游前进就开 issue 提醒同步。
+# 同步动作本身仍需人工/本机执行（涉及本地配置迁移），这里只负责"及时知晓"。
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'   # 每 6 小时
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 比较上游与本地 master
+        id: cmp
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          UP=$(gh api repos/nelvko/clashctl/commits/master --jq '.sha')
+          LOCAL=$(gh api "repos/${{ github.repository }}/commits/master" --jq '.sha')
+          UP_DATE=$(gh api repos/nelvko/clashctl/commits/master --jq '.commit.committer.date')
+          echo "upstream=$UP local=$LOCAL"
+          echo "up_sha=$UP" >> "$GITHUB_OUTPUT"
+          echo "up_date=$UP_DATE" >> "$GITHUB_OUTPUT"
+          if [ "$UP" = "$LOCAL" ]; then echo "behind=false" >> "$GITHUB_OUTPUT"; else echo "behind=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: 上游已前进 → 开 issue（去重）
+        if: steps.cmp.outputs.behind == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UP_SHA: ${{ steps.cmp.outputs.up_sha }}
+          UP_DATE: ${{ steps.cmp.outputs.up_date }}
+        run: |
+          TITLE="上游 clashctl 有新提交 ($UP_SHA)"
+          EXIST=$(gh issue list --state open --search "上游 clashctl 有新提交 in:title" --json number --jq 'length')
+          if [ "$EXIST" != "0" ]; then
+            echo "已有未关闭的同步提醒，跳过"
+            exit 0
+          fi
+          {
+            echo "检测到上游 nelvko/clashctl 有新提交："
+            echo ""
+            echo "- sha: $UP_SHA"
+            echo "- 时间: $UP_DATE"
+            echo "- 提交: https://github.com/nelvko/clashctl/commit/$UP_SHA"
+            echo ""
+            echo "## 同步前必做的兼容性检查"
+            echo ""
+            echo "上游重构过脚本结构（scripts/lib + scripts/cmd），直接覆盖安装目录会丢本地适配，按序做："
+            echo ""
+            echo "1. 先看 scripts/cmd、scripts/lib 结构是否变化，.env 变量名是否改名"
+            echo "2. 在副本目录跑一次安装迁移（新版有 legacy-v1/v2 检测 + data/ 布局迁移），确认 data/profiles.yaml 迁移正确"
+            echo "3. 核对 contrib/core-switch：bash contrib/core-switch/tests/shim-contract.sh 必须全绿"
+            echo "4. 用新内核跑 mihomo -d <dir> -f runtime.yaml -t，再探活 7890 与 9090"
+            echo "5. 通过后再动生产；本机 baseline 备份见 clashctl/cores-baseline-*.txt"
+            echo ""
+            echo "本提醒由 upstream-sync workflow 自动创建；同步完成后请关闭。"
+          } > /tmp/issue-body.md
+          gh issue create --title "$TITLE" --body-file /tmp/issue-body.md

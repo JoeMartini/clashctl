@@ -1,0 +1,14 @@
+# 本机验证过、可用于 core-switch 的内核版本
+#
+# 格式：<内核>=<版本>   # 说明
+# kernel-watch workflow 会拿它和上游 release 比较，版本落后就开 issue；
+# clash-kernel-update 脚本用它判断"是否需要升级"。
+#
+# concord 一行刻意绑在 FlClash 打包的 FlClashCore 上：
+# concord-net 官方 release（v0.1.0+3, x86_64-unknown-linux-gnu）在本机运行即 SIGILL
+# （构建基线高于本机 CPU 的指令集），替换后切换内核会崩。要升 concord 必须换兼容构建并重跑
+#   bash contrib/core-switch/tests/shim-contract.sh
+# 与真实配置校验 `concord -t -c runtime.yaml` 都通过后再改这一行。
+
+mihomo=v1.19.35
+concord=v0.1.0-flclash   # FlClash 的 FlClashCore；官方 linux release 本机 SIGILL
