@@ -14,6 +14,8 @@ STATE="$BASE/resources/.active-core"
 CORES="$BIN/cores"
 RES="$BASE/resources"
 RUNTIME="$RES/runtime.yaml"
+# 新版布局（clashctl ≥690fd60）运行时配置放在 data/；旧版在 resources/
+[ -f "$BASE/data/runtime.yaml" ] && RUNTIME="$BASE/data/runtime.yaml"
 
 current() { if [ -r "$STATE" ]; then head -n1 "$STATE" | tr -d '[:space:]'; else echo mihomo; fi; }
 
