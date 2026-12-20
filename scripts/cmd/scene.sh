@@ -211,7 +211,10 @@ _scene_report() {
 _scene_collect() {
     _scene_python || return 1
     _scene_env || return 1
-    exec python3 "${CLASHCTL_HOME}/scripts/scene/scene_collector.py"
+    # 常驻进程不能冻死 secret：collector 每次请求自己重读 runtime.yaml（secret 轮换后无需重启）
+    unset CLASH_API_SECRET
+    export -n CLASH_API_SECRET 2>/dev/null || true
+    exec env -u CLASH_API_SECRET python3 "${CLASHCTL_HOME}/scripts/scene/scene_collector.py"
 }
 
 _scene_cron() {
