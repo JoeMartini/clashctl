@@ -31,3 +31,7 @@ resources/.active-core
 resources/.concord-home/
 
 # 订阅数据在新版的 data/ 下（已忽略）；resources/profiles.yaml 只是上游的空模板，不要往里填真实订阅
+
+# python 字节码（scripts/scene/*.py 运行产生，不入库也不进 manifest）
+__pycache__/
+*.pyc

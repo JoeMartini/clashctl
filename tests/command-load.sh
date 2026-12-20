@@ -45,7 +45,7 @@ done
 )
 
 # 1) 每个公开子命令都必须有 clashXXX 函数
-for sub in on off start stop status ui sub node tun mixin secret log upgrade update version help; do
+for sub in on off start stop status ui sub node tun mixin secret log upgrade update version help scene; do
     declare -F "clash${sub}" >/dev/null 2>&1 ||
         fail "subcommand not loaded: clashctl ${sub} (clash${sub} undefined)"
 done

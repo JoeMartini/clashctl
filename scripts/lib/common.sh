@@ -4,6 +4,8 @@
 # 下载默认值（.env 物化前或环境变量未设时兜底）；GH_PROXY 默认不设 = 直连，
 # 需要加速时经 --gh-proxy 旗标 / 环境变量 / .env 显式指定
 [ -n "${SUBCONVERTER_REPO:-}" ] || SUBCONVERTER_REPO=asdlokj1qpi233/subconverter
+# 安装/更新源仓库（owner/repo）。默认本 fork；设为 nelvko/clashctl 可跟随上游。
+[ -n "${CLASHCTL_UPDATE_REPO:-}" ] || CLASHCTL_UPDATE_REPO=JoeMartini/clashctl
 [ "${CLASHCTL_DOWNLOAD_TIMEOUT+x}" = x ] || CLASHCTL_DOWNLOAD_TIMEOUT=0
 
 # 用户态全部在 data/（gitignore 目录），resources/ 只保留跟踪的资源文件

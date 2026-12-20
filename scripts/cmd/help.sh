@@ -18,6 +18,7 @@ Commands:
   tun                   Tun 模式
   mixin                 Mixin 配置
   secret                Web 密钥
+  scene                 场景探测/分组刷新/吞吐/用量画像/配额守护
   log                   查看日志
   upgrade               升级内核
   update                更新 clashctl

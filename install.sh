@@ -80,7 +80,7 @@ _install_legacy_data() {
         fi
         # 旧版 .env 含旧安装路径；新安装只继承兼容且为字面值的用户选项。
         cp -- "$stage/.env.example" "$stage/.env" || return 1
-        awk '/^(CLASHCTL_SUB_|CLASHCTL_NODE_|GH_PROXY=|CLASHCTL_DOWNLOAD_TIMEOUT=|SUBCONVERTER_REPO=)/ {
+        awk '/^(CLASHCTL_SUB_|CLASHCTL_NODE_|GH_PROXY=|CLASHCTL_DOWNLOAD_TIMEOUT=|SUBCONVERTER_REPO=|CLASHCTL_UPDATE_REPO=)/ {
             pos = index($0, "=")
             key = substr($0, 1, pos - 1)
             value = substr($0, pos + 1)
@@ -196,7 +196,7 @@ _install_bootstrap_archive() (
     archive=$(mktemp) || return 1
     entries="${archive}.list"
     trap 'rm -f -- "$archive" "$entries"' EXIT
-    url="https://github.com/nelvko/clashctl/archive/refs/heads/${branch}.tar.gz"
+    url="https://github.com/${CLASHCTL_UPDATE_REPO:-JoeMartini/clashctl}/archive/refs/heads/${branch}.tar.gz"
     [ -z "$proxy" ] || url="${proxy%/}/$url"
     if command -v curl >/dev/null 2>&1; then
         curl -fsSL --connect-timeout 10 --max-time 180 --retry 2 -o "$archive" "$url" || return 1
@@ -243,7 +243,7 @@ _install_prepare_source() {
         _install_copy_local_source "$script_dir" "$destination" || return 1
     elif command -v git >/dev/null 2>&1; then
         method=git
-        url=https://github.com/nelvko/clashctl.git
+        url="https://github.com/${CLASHCTL_UPDATE_REPO:-JoeMartini/clashctl}.git"
         local -a clone_options=(--depth 1 --branch "$branch")
         [ "${_INSTALL_VERBOSE:-}" = 1 ] || clone_options+=(--quiet)
         [ -z "$proxy" ] || url="${proxy%/}/$url"
