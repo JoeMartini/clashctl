@@ -21,7 +21,16 @@ _DATA = os.environ.get("CLASH_DATA_DIR") or os.path.join(_HOME, "data")
 SCENE_DIR = os.environ.get("SCENE_DIR") or os.path.join(_DATA, "scene")
 
 DB = os.path.join(SCENE_DIR, "usage.db")
-DEFAULT_LOG = os.path.join(_DATA, "mihomo.log")
+def _pick_log():
+    """内核日志位置随安装方式不同：archive→data/mihomo.log，systemd→/var/log/<kernel>.log。"""
+    for c in (os.path.join(_DATA, "mihomo.log"), os.path.join(_DATA, "clash.log"),
+              "/var/log/mihomo.log", "/var/log/clash.log"):
+        if os.path.exists(c):
+            return c
+    return os.path.join(_DATA, "mihomo.log")
+
+
+DEFAULT_LOG = _pick_log()
 SCENES = ("🎬 流媒体", "🤖 AI", "📺 大流量视频", "📦 GitHub", "🎮 游戏", "🌐 常用服务")
 LOG_RE = re.compile(r"\[(TCP|UDP)\] [\d.:a-fA-F]+:\d+ --> (.+):(\d+) "
                     r"match (\w+)\(([^)]*)\)(?:.*?using ([^\[]+)\[([^\]]+)\])?")

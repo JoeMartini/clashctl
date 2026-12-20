@@ -137,5 +137,8 @@ for n, r in res.items():
     for k in ("kbps", "bytes", "complete"):
         if n in old and k in old[n]: rec[k] = old[n][k]
     out["results"][n] = rec
-json.dump(out, open(OUT, "w"), ensure_ascii=False, indent=1)
+_tmp = OUT + ".tmp"
+with open(_tmp, "w") as _fh:
+    json.dump(out, _fh, ensure_ascii=False, indent=1)
+os.replace(_tmp, OUT)
 print(f"已写入 {OUT}")

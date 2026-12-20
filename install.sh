@@ -189,14 +189,25 @@ _install_copy_local_source() (
         tar --no-same-owner --no-same-permissions -xf - -C "$2"
 )
 
+# 源仓库（默认本 fork）：owner/repo 格式校验；管道安装时 install-common.sh 还没加载，故自带一份
+_install_bootstrap_repo() {
+    local r=${CLASHCTL_UPDATE_REPO:-JoeMartini/clashctl}
+    [[ $r =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || {
+        printf 'CLASHCTL_UPDATE_REPO 格式无效：%s（应为 owner/repo）\n' "$r" >&2
+        return 1
+    }
+    printf '%s' "$r"
+}
+
 # 单文件管道尚无共用库时使用；取得源码后由共用库检查完整内容。
 _install_bootstrap_archive() (
-    local destination=$1 branch=$2 proxy=$3 archive entries url
+    local destination=$1 branch=$2 proxy=$3 archive entries url repo
     [[ "$branch" =~ ^[a-zA-Z0-9][a-zA-Z0-9_./-]*$ ]] || { printf '分支名称无效\n' >&2; return 1; }
+    repo=$(_install_bootstrap_repo) || return 1
     archive=$(mktemp) || return 1
     entries="${archive}.list"
     trap 'rm -f -- "$archive" "$entries"' EXIT
-    url="https://github.com/${CLASHCTL_UPDATE_REPO:-JoeMartini/clashctl}/archive/refs/heads/${branch}.tar.gz"
+    url="https://github.com/${repo}/archive/refs/heads/${branch}.tar.gz"
     [ -z "$proxy" ] || url="${proxy%/}/$url"
     if command -v curl >/dev/null 2>&1; then
         curl -fsSL --connect-timeout 10 --max-time 180 --retry 2 -o "$archive" "$url" || return 1
@@ -237,13 +248,14 @@ _install_bootstrap_validate() {
 }
 
 _install_prepare_source() {
-    local destination=$1 branch=$2 proxy=$3 local_source=$4 script_dir=$5 url
+    local destination=$1 branch=$2 proxy=$3 local_source=$4 script_dir=$5 url repo
     if [ "$local_source" = true ]; then
         method=archive
         _install_copy_local_source "$script_dir" "$destination" || return 1
     elif command -v git >/dev/null 2>&1; then
         method=git
-        url="https://github.com/${CLASHCTL_UPDATE_REPO:-JoeMartini/clashctl}.git"
+        repo=$(_install_bootstrap_repo) || return 1
+        url="https://github.com/${repo}.git"
         local -a clone_options=(--depth 1 --branch "$branch")
         [ "${_INSTALL_VERBOSE:-}" = 1 ] || clone_options+=(--quiet)
         [ -z "$proxy" ] || url="${proxy%/}/$url"

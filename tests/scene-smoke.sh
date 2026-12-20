@@ -41,8 +41,9 @@ if clashctl scene not-an-action >"$WORK_DIR/bad.out" 2>&1; then
 fi
 grep -q '未知 scene 子命令' "$WORK_DIR/bad.out" || fail 'unknown scene action had no diagnosis'
 
-# scene cron 只打印，不写系统
+# scene cron 只打印，不写系统；行里必须带 CLASHCTL_HOME（cron 环境没有它）
 clashctl scene cron >"$WORK_DIR/cron.out" 2>&1 || fail 'clashctl scene cron failed'
 grep -q 'clashctl scene refresh' "$WORK_DIR/cron.out" || fail 'scene cron missing refresh line'
+grep -q 'CLASHCTL_HOME=' "$WORK_DIR/cron.out" || fail 'scene cron line missing CLASHCTL_HOME'
 
 printf 'ok\n'

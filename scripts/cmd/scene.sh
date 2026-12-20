@@ -80,13 +80,13 @@ _scene_proxy_port() {
 
 # 给 python 子脚本准备环境（secret 用 _get_secret，不写进配置文件）
 _scene_env() {
-    export SCENE_DIR
-    SCENE_DIR=$(_scene_dir) || return 1
-    export CLASH_API
+    local sd
+    sd=$(_scene_dir) || return 1
+    export SCENE_DIR="$sd"
+    export CLASHCTL_HOME CLASH_DATA_DIR CLASH_API CLASH_API_SECRET CLASH_KERNEL_BIN CLASHCTL_UPDATE_REPO
     CLASH_API=$(_scene_api_url)
-    export CLASH_API_SECRET
     CLASH_API_SECRET=$(_get_secret 2>/dev/null || true)
-    export CLASH_KERNEL_BIN="${BIN_KERNEL:-${CLASHCTL_HOME}/bin/mihomo}"
+    CLASH_KERNEL_BIN="${BIN_KERNEL:-${CLASHCTL_HOME}/bin/mihomo}"
 }
 
 _scene_probe() {
@@ -168,7 +168,7 @@ PY
         sleep 2
         p=$(curl -sS -m 10 --noproxy "" -x "http://127.0.0.1:$(_scene_proxy_port)" -o /dev/null -w '%{http_code}' \
             https://www.gstatic.com/generate_204 2>/dev/null)
-        [ "$p" = "204" ] && break
+        if [ "$p" = "204" ]; then break; fi
     done
     _scene_say "$log" "落地完成 probe=$p"
     if [ "$p" != "204" ]; then
@@ -218,25 +218,28 @@ _scene_collect() {
 }
 
 _scene_cron() {
-    local home="${CLASHCTL_HOME}"
+    local home="${CLASHCTL_HOME}" sd
+    sd=$(_scene_dir) || return 1
+    printf '# clashctl scene —— 建议的 crontab（按需取用；本命令只打印，不改系统）\n'
+    printf '# 必须带 CLASHCTL_HOME：cron 环境没有它，clashctl 会报「安装迁移未完成」\n'
     cat <<EOF
-# clashctl scene —— 建议的 crontab（按需取用；本命令只打印，不改系统）
-0 7 * * *    bash -c '. ${home}/scripts/cmd/clashctl.sh && clashctl scene refresh' >>${CLASH_DATA_DIR}/scene/refresh.log 2>&1
-0 6 * * 0    bash -c '. ${home}/scripts/cmd/clashctl.sh && clashctl scene throughput' >>${CLASH_DATA_DIR}/scene/throughput.log 2>&1
-0 9 * * *    bash -c '. ${home}/scripts/cmd/clashctl.sh && clashctl scene quota' >>${CLASH_DATA_DIR}/scene/quota.log 2>&1
+0 7 * * *    CLASHCTL_HOME=${home} /bin/bash -c '. "${home}/scripts/cmd/clashctl.sh" && clashctl scene refresh' >>${sd}/cron.log 2>&1
+0 6 * * 0    CLASHCTL_HOME=${home} /bin/bash -c '. "${home}/scripts/cmd/clashctl.sh" && clashctl scene throughput' >>${sd}/cron.log 2>&1
+0 9 * * *    CLASHCTL_HOME=${home} /bin/bash -c '. "${home}/scripts/cmd/clashctl.sh" && clashctl scene quota' >>${sd}/cron.log 2>&1
 EOF
 }
 
 _scene_quota() {
     local check_only=0
-    [ "${1:-}" = "--check" ] && check_only=1
+    if [ "${1:-}" = "--check" ]; then check_only=1; fi
     _scene_python || return 1
     local sd log state threshold
     sd=$(_scene_dir) || return 1
     log="$sd/quota-guard.log"
     state="$sd/quota-guard.json"
     threshold="${QUOTA_THRESHOLD:-20}"
-    local eval_out
+    case $threshold in "" | *[!0-9.]*) threshold=20 ;; esac
+    local eval_out CUR="" TARGET="" DECISION="" SUMMARY=""
     eval_out=$(python3 - "$BIN_YQ" "$CLASH_PROFILES_META" "$threshold" <<'PY'
 import subprocess, sys, json, datetime
 yq, meta, threshold = sys.argv[1], sys.argv[2], float(sys.argv[3])
@@ -287,12 +290,21 @@ elif cur["pct"] < threshold:
 else:
     print("DECISION=keep"); print(f"CUR={q(cur['name'])}"); print("TARGET=''"); print(f"SUMMARY={q(summary)}")
 PY
-    )
-    eval "$eval_out"
+    ) || eval_out=""
+    if [ -n "$eval_out" ]; then eval "$eval_out" 2>/dev/null || DECISION=""; fi
+    case $DECISION in
+    keep | noop | warn | switch) ;;
+    *) DECISION="" ;;
+    esac
+    if [ -z "$DECISION" ]; then
+        _scene_say "$log" "配额检查异常（未拿到合法决策），未做任何变更"
+        echo "⚠️ 订阅配额检查失败（见 $log），未做任何变更"
+        return 1
+    fi
     _scene_say "$log" "check use='$CUR' decision=$DECISION :: $SUMMARY"
     printf '{"time":"%s","use":"%s","decision":"%s","target":"%s","summary":"%s"}\n' \
         "$(date '+%F %T')" "$CUR" "$DECISION" "$TARGET" "${SUMMARY//\"/}" >"$state"
-    case "$DECISION" in
+    case $DECISION in
     keep | noop) return 0 ;;
     warn)
         echo "⚠️ 订阅配额偏低：$SUMMARY"
@@ -300,6 +312,11 @@ PY
         return 0
         ;;
     switch)
+        if [ -z "$TARGET" ]; then
+            _scene_say "$log" "!! 决策为 switch 但 TARGET 为空，跳过"
+            echo "⚠️ 配额守护内部错误：目标订阅为空，未切换"
+            return 1
+        fi
         if [ "$check_only" = 1 ]; then
             echo "（--check）建议切换：$CUR → $TARGET"
             echo "   $SUMMARY"
@@ -314,7 +331,10 @@ PY
         echo "🔄 订阅已切换：$CUR → $TARGET（低于 ${threshold}% 阈值）"
         echo "   $SUMMARY"
         echo "   已做：clashctl sub use '$TARGET'，探活=$p"
-        [ "$p" = "204" ] || echo "   需要你：探活异常，看 $log 与 clashctl log"
+        if [ "$p" != "204" ]; then
+            echo "   需要你：探活异常，看 $log 与 clashctl log"
+            return 1
+        fi
         return 0
         ;;
     esac

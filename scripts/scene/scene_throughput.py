@@ -22,7 +22,9 @@ KERNEL = os.environ.get("CLASH_KERNEL_BIN") or os.path.join(V2, "bin", "mihomo")
 WORK = os.path.join(SCENE_DIR, "probe-inst")
 STATE = SCENE_DIR
 PROBE = os.path.join(STATE, "probe.json")
-URL = "https://codeload.github.com/nelvko/clashctl/tar.gz/refs/heads/master"
+URL = os.environ.get("CLASH_THROUGHPUT_URL") or (
+    "https://codeload.github.com/%s/tar.gz/refs/heads/master"
+    % (os.environ.get("CLASHCTL_UPDATE_REPO") or "JoeMartini/clashctl"))
 MP, EC, DNSP = 19870, 25090, 1054
 def _api_secret():
     """API secret 不在脚本里硬编码：优先环境变量，其次读当前 runtime.yaml / mixin.yaml。"""
@@ -133,16 +135,27 @@ if not os.path.exists(PROBE):
 data = json.load(open(PROBE))
 updated = 0
 for n, d in results.items():
-    if n in data["results"] and d.get("kbps"):
-        data["results"][n].update({k: d[k] for k in ("kbps", "bytes", "complete", "rc") if k in d})
-        updated += 1
+    if n not in data["results"]:
+        continue
+    rec = data["results"][n]
+    # 测不到就是 0/False：不能保留上一轮的高 kbps，否则 gen 仍把坏节点排前
+    rec["kbps"] = int(d.get("kbps") or 0)
+    rec["bytes"] = int(d.get("bytes") or 0)
+    rec["complete"] = bool(d.get("complete"))
+    if "rc" in d:
+        rec["rc"] = d["rc"]
+    updated += 1
 data["throughput_at"] = time.strftime("%F %T")
 data["throughput_url"] = URL
 data["throughput_base"] = BASE
-json.dump(data, open(PROBE, "w"), ensure_ascii=False, indent=1)
+_tmp = PROBE + ".tmp"
+with open(_tmp, "w") as _fh:
+    json.dump(data, _fh, ensure_ascii=False, indent=1)
+os.replace(_tmp, PROBE)
 
 good = [n for n, d in results.items() if d.get("complete")]
 broken = [(n, d) for n, d in results.items() if not d.get("complete")]
 print(f"\n吞吐测试完成：完整 {len(good)}/{len(results)}，已合并 {updated} 条到 probe json")
 for n, d in broken:
     print(f"  断/残 {n[:32]:32s} rc={d.get('rc')} bytes={d.get('bytes')} kbps={d.get('kbps')}")
+shutil.rmtree(WORK, ignore_errors=True)

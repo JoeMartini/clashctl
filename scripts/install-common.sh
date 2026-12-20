@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 # 安装与更新共用的源码操作；source 只定义函数。
 
+# 安装/更新源仓库（本 fork 默认）；格式必须是 owner/repo，避免拼出坏 URL
+_clashctl_update_repo() {
+    local r=${CLASHCTL_UPDATE_REPO:-JoeMartini/clashctl}
+    [[ $r =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || {
+        printf 'CLASHCTL_UPDATE_REPO 格式无效：%s（应为 owner/repo）\n' "$r" >&2
+        return 1
+    }
+    printf '%s' "$r"
+}
+
 _install_method() {
     local home=$1 marker
     if [ -f "$home/.clashctl-install" ] && [ ! -L "$home/.clashctl-install" ]; then
@@ -133,12 +143,13 @@ _source_path_allowed() {
 }
 
 _source_archive() (
-    local destination=$1 branch=$2 proxy=$3 archive entries url
+    local destination=$1 branch=$2 proxy=$3 archive entries url repo
     [[ "$branch" =~ ^[a-zA-Z0-9][a-zA-Z0-9_./-]*$ ]] || { printf '分支名称无效\n' >&2; return 1; }
+    repo=$(_clashctl_update_repo) || return 1
     archive=$(mktemp) || return 1
     entries="${archive}.list"
     trap 'rm -f -- "$archive" "$entries"' EXIT
-    url="https://github.com/${CLASHCTL_UPDATE_REPO:-JoeMartini/clashctl}/archive/refs/heads/${branch}.tar.gz"
+    url="https://github.com/${repo}/archive/refs/heads/${branch}.tar.gz"
     [ -z "$proxy" ] || url="${proxy%/}/$url"
     if command -v curl >/dev/null 2>&1; then
         curl -fsSL --connect-timeout 10 --max-time 180 --retry 2 -o "$archive" "$url" || return 1
