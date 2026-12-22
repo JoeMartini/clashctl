@@ -17,6 +17,7 @@ clashscene() {
     apply) _scene_apply ;;
     refresh) _scene_refresh ;;
     throughput) _scene_throughput ;;
+    verify) shift; _scene_verify "$@" ;;
     status) _scene_status ;;
     report | usage) shift; _scene_report "$@" ;;
     quota) shift; _scene_quota "$@" ;;
@@ -40,6 +41,9 @@ scene_help() {
   clashctl scene apply        把 next-mixin 落地（备份 + 合并校验 + 重启；失败回滚）
   clashctl scene refresh      probe → gen → 滞后门禁 → apply（每日 cron 用）
   clashctl scene throughput   真下载吞吐测试（副本实例，不干扰生产链路）
+  clashctl scene verify [--file F] [--strict] [--json]
+                              内核级验活探针（副本实例 + /proxies/<n>/delay；
+                              --file 可验尚未纳入生产的候选；退出码 0/2/1）
   clashctl scene status       展示场景组当前出口与成员数
   clashctl scene report [--top N] [--since YYYY-MM-DD]   使用画像（只读）
   clashctl scene quota [--check]                         订阅配额守护（--check 只报告不切）
@@ -182,6 +186,15 @@ _scene_throughput() {
     _scene_python || return 1
     _scene_env || return 1
     python3 "${CLASHCTL_HOME}/scripts/scene/scene_throughput.py"
+}
+
+# 内核级验活探针：副本 mihomo 实例 + /proxies/<n>/delay（--file 可验候选，--json 给监视器）
+_scene_verify() {
+    _scene_python || return 1
+    _scene_env || return 1
+    # secret 用探针自己的随机值：不把生产 secret 传给探针实例，也不读它
+    unset CLASH_API_SECRET
+    python3 "${CLASHCTL_HOME}/scripts/scene/scene_verify.py" "$@"
 }
 
 _scene_status() {

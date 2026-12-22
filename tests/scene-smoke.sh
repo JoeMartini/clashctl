@@ -32,9 +32,12 @@ export INIT_TYPE=nohup
 declare -F clashscene >/dev/null 2>&1 || fail 'subcommand not loaded: clashctl scene (clashscene undefined)'
 declare -F _scene_probe >/dev/null 2>&1 || fail 'helper not loaded: _scene_probe'
 [ -f "$HOME_DIR/scripts/scene/scene_probe.py" ] || fail 'python helper missing: scene_probe.py'
+[ -f "$HOME_DIR/scripts/scene/scene_verify.py" ] || fail 'python helper missing: scene_verify.py'
+declare -F _scene_verify >/dev/null 2>&1 || fail 'helper not loaded: _scene_verify'
 
 clashctl scene --help >"$WORK_DIR/help.out" 2>&1 || fail 'clashctl scene --help failed'
 grep -q 'scene probe' "$WORK_DIR/help.out" || fail 'scene help missing probe line'
+grep -q 'scene verify' "$WORK_DIR/help.out" || fail 'scene help missing verify line'
 
 if clashctl scene not-an-action >"$WORK_DIR/bad.out" 2>&1; then
     fail 'unknown scene action was accepted'
